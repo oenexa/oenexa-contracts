@@ -3,23 +3,28 @@ pragma solidity ^0.8.24;
 
 /**
  * @title ONXCToken
- * @notice Native utility, governance and gas token for the OENEXA Layer 1 Ecosystem.
- * Implements ERC-20, ERC-2612 Permit, Burnable, and Post-Quantum Key Rotation Registry.
+ * @notice Standalone fixed-supply ERC-20 token representation with ERC-2612 Permit,
+ * Burnable, and Post-Quantum Key Rotation Registry.
+ * @dev IMPORTANT: This contract is NOT a bridge-backed wrapped ONXC token.
+ * For cross-chain 1:1 native-escrow-backed wrapped ONXC (9->18 decimal scaling,
+ * replay-protected bridge minting/burning, and rate limits), see WrappedONXC.sol.
  */
 contract ONXCToken {
     string public constant name = "OENEXA Native Coin";
     string public constant symbol = "ONXC";
     uint8 public constant decimals = 18;
+    uint256 private constant SECP256K1_N_HALF = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
 
     uint256 private _totalSupply;
     address public owner;
+    uint256 private immutable _initialChainId;
+    bytes32 private immutable _initialDomainSeparator;
 
     mapping(address => uint256) private _balances;
     mapping(address => mapping(address => uint256)) private _allowances;
     mapping(address => uint256) public nonces;
     mapping(address => bytes32) public pqPublicKeys; // ML-DSA (Dilithium) public key root
 
-    bytes32 public immutable DOMAIN_SEPARATOR;
     bytes32 public constant PERMIT_TYPEHASH = keccak256("Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)");
 
     event Transfer(address indexed from, address indexed to, uint256 value);
@@ -39,7 +44,16 @@ contract ONXCToken {
         _balances[initialOwner] = initialSupply;
         emit Transfer(address(0), initialOwner, initialSupply);
 
-        DOMAIN_SEPARATOR = keccak256(
+        _initialChainId = block.chainid;
+        _initialDomainSeparator = _computeDomainSeparator();
+    }
+
+    function DOMAIN_SEPARATOR() public view returns (bytes32) {
+        return block.chainid == _initialChainId ? _initialDomainSeparator : _computeDomainSeparator();
+    }
+
+    function _computeDomainSeparator() internal view returns (bytes32) {
+        return keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
                 keccak256(bytes(name)),
@@ -108,10 +122,12 @@ contract ONXCToken {
         bytes32 s
     ) external {
         require(block.timestamp <= deadline, "ONXC: Permit expired");
+        require(v == 27 || v == 28, "ONXC: Invalid signature v");
+        require(uint256(s) <= SECP256K1_N_HALF, "ONXC: Malleable signature s");
         bytes32 structHash = keccak256(
             abi.encode(PERMIT_TYPEHASH, tokenOwner, spender, value, nonces[tokenOwner]++, deadline)
         );
-        bytes32 hash = keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR, structHash));
+        bytes32 hash = keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR(), structHash));
         address signer = ecrecover(hash, v, r, s);
         require(signer != address(0) && signer == tokenOwner, "ONXC: Invalid permit signature");
         _approve(tokenOwner, spender, value);

@@ -150,8 +150,9 @@ contract OenexaSolvencyCircuitBreaker {
         return withdrawalId;
     }
 
-    function executeHighValueWithdrawal(bytes32 _withdrawalId) external whenNormal {
+    function executeHighValueWithdrawal(bytes32 _withdrawalId) external onlyGovernance whenNormal {
         TimelockedWithdrawal storage w = timelockedWithdrawals[_withdrawalId];
+        require(w.releaseTime != 0, "Unknown withdrawal");
         require(!w.executed, "Already executed");
         require(!w.cancelled, "Withdrawal was cancelled");
         require(block.timestamp >= w.releaseTime, "Timelock active");

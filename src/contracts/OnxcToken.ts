@@ -6,7 +6,7 @@ export class OnxcToken {
   private balances = new Map<string, bigint>();
   private allowances = new Map<string, Map<string, bigint>>(); // owner -> spender -> amount
 
-  constructor(initialSupply: bigint = 1_000_000_000n * 10n ** 18n, owner: string = '0x0000000000000000000000000000000000000001') {
+  constructor(initialSupply: bigint = 100_000_000n * 10n ** 18n, owner: string = '0x0000000000000000000000000000000000000001') {
     this._totalSupply = initialSupply;
     this.balances.set(owner.toLowerCase(), initialSupply);
   }
