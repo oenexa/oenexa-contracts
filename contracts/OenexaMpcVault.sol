@@ -12,7 +12,10 @@ contract OenexaMpcVault {
     uint256 public constant TIMELOCK_COLD_DELAY = 1 days;
 
     uint256 public hotWithdrawalCeiling = 10_000 ether; // Daily hot ceiling
+    uint256 public proposalNonce;
     bool public paused;
+    mapping(address => bool) public unpauseApprovals;
+    uint8 public unpauseApprovalCount;
 
     struct WithdrawalProposal {
         bytes32 proposalId;
@@ -46,6 +49,7 @@ contract OenexaMpcVault {
 
     constructor(address _kms, address _coSigner, address _recovery) {
         require(_kms != address(0) && _coSigner != address(0) && _recovery != address(0), "Invalid signers");
+        require(_kms != _coSigner && _kms != _recovery && _coSigner != _recovery, "Duplicate signers");
         signers[0] = _kms;
         signers[1] = _coSigner;
         signers[2] = _recovery;
@@ -56,8 +60,27 @@ contract OenexaMpcVault {
     }
 
     function setEmergencyPause(bool _paused) external onlySigner {
-        paused = _paused;
-        emit EmergencyPauseToggled(_paused);
+        if (_paused) {
+            paused = true;
+            unpauseApprovalCount = 0;
+            unpauseApprovals[signers[0]] = false;
+            unpauseApprovals[signers[1]] = false;
+            unpauseApprovals[signers[2]] = false;
+            emit EmergencyPauseToggled(true);
+            return;
+        }
+        require(paused, "Vault is not paused");
+        require(!unpauseApprovals[msg.sender], "Signer already approved unpause");
+        unpauseApprovals[msg.sender] = true;
+        unpauseApprovalCount += 1;
+        if (unpauseApprovalCount >= THRESHOLD) {
+            paused = false;
+            unpauseApprovalCount = 0;
+            unpauseApprovals[signers[0]] = false;
+            unpauseApprovals[signers[1]] = false;
+            unpauseApprovals[signers[2]] = false;
+            emit EmergencyPauseToggled(false);
+        }
     }
 
     function proposeWithdrawal(
@@ -68,7 +91,7 @@ contract OenexaMpcVault {
         require(_destination != address(0), "Invalid destination");
         require(_amount > 0, "Amount must be > 0");
 
-        bytes32 proposalId = keccak256(abi.encodePacked(_destination, _amount, _token, block.timestamp));
+        bytes32 proposalId = keccak256(abi.encodePacked(++proposalNonce, _destination, _amount, _token, block.timestamp));
         WithdrawalProposal storage proposal = proposals[proposalId];
         require(proposal.proposalId == bytes32(0), "Proposal already exists");
 

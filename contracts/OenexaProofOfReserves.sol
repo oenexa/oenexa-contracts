@@ -66,6 +66,8 @@ contract OenexaProofOfReserves {
         require(merkleRoot != bytes32(0), "Invalid Merkle root");
         require(totalLiabilitiesUSD > 0, "Liabilities must be > 0");
         require(totalReservesUSD >= totalLiabilitiesUSD, "Reserves must cover 100% of liabilities");
+        require(auditor != address(0), "Auditor not configured");
+        require(_verifyAuditorSignature(epochId, merkleRoot, totalLiabilitiesUSD, totalReservesUSD, auditorSignature), "Invalid auditor signature");
 
         uint256 ratioBps = (totalReservesUSD * 10000) / totalLiabilitiesUSD;
 
@@ -121,5 +123,30 @@ contract OenexaProofOfReserves {
         }
 
         return computedHash == root;
+    }
+
+    function _verifyAuditorSignature(
+        uint256 epochId,
+        bytes32 merkleRoot,
+        uint256 totalLiabilitiesUSD,
+        uint256 totalReservesUSD,
+        bytes calldata sig
+    ) internal view returns (bool) {
+        if (sig.length != 65) return false;
+        bytes32 r;
+        bytes32 s;
+        uint8 v;
+        assembly {
+            r := calldataload(sig.offset)
+            s := calldataload(add(sig.offset, 32))
+            v := byte(0, calldataload(add(sig.offset, 64)))
+        }
+        if (v < 27) v += 27;
+        if (v != 27 && v != 28) return false;
+        if (uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0) return false;
+        bytes32 digest = keccak256(abi.encode(block.chainid, address(this), epochId, merkleRoot, totalLiabilitiesUSD, totalReservesUSD));
+        bytes32 ethSigned = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", digest));
+        address recovered = ecrecover(ethSigned, v, r, s);
+        return recovered != address(0) && recovered == auditor;
     }
 }
